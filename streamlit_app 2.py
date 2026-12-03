@@ -27,12 +27,6 @@ def load_data():
 st.set_page_config(page_title="Brooklyn Home Price Estimator", layout="centered")
 model, neighborhood_medians, borough_medians = load_data()
 
-model_path = DATA_DIR / "housing_model.pkl"
-
-st.write("File size:", model_path.stat().st_size, "bytes")
-
-with open(model_path, "rb") as f:
-    st.write("File header:", repr(f.read(50)))
 trained_model = joblib.load(DATA_DIR / "housing_model.pkl.gz")
 
 year = model["valuation_year"]
