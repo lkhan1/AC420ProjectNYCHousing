@@ -67,12 +67,10 @@ if submitted:
 st.divider()
 st.subheader("How accurate was the model?")
 st.write(
-    st.write(
     f"Based on held-out {year} sales, the model's estimated "
     f"home prices differed from actual sale prices by "
-    f"${model['test_mae']:,.0f} on average."
-)
-    f"**${model['test_mae']:,.0f} on average**, counting misses in either direction."
+    f"**${model['test_mae']:,.0f} on average**, "
+    f"counting misses in either direction."
 )
 with st.expander("Model and data"):
     st.write(
