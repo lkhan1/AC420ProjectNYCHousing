@@ -27,8 +27,7 @@ def load_data():
 st.set_page_config(page_title="Brooklyn Home Price Estimator", layout="centered")
 model, neighborhood_medians, borough_medians = load_data()
 
-with open(DATA_DIR / "housing_model.pkl", "rb") as f:
-    trained_model = pickle.load(f)
+trained_model = joblib.load(DATA_DIR / "housing_model.pkl")
 
 year = model["valuation_year"]
 
