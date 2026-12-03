@@ -32,6 +32,7 @@ st.write(f"Estimate a **{year} sale price** for a one-, two-, or three-family ho
 
 with st.form("home"):
     location, kind = st.columns(2)
+    st.write("Available model keys:", list(model.keys()))
     neighborhoods = list(model["neighborhood_effects"])
     home_types = list(model["home_type_effects"])
     neighborhood = location.selectbox(
