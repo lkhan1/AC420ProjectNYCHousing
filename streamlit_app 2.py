@@ -1,7 +1,7 @@
 import csv
 import json
 from pathlib import Path
-import pickle
+import joblib
 
 import streamlit as st
 
