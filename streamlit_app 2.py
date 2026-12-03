@@ -9,7 +9,7 @@ DATA_DIR = Path(__file__).parent / "app_data"
 
 @st.cache_data
 def load_data():
-    model = json.loads((DATA_DIR / "model.json").read_text())
+    model = json.loads((DATA_DIR / "settings.json").read_text())
     with (DATA_DIR / "neighborhood_medians.csv").open(newline="") as file:
         neighborhood_medians = {
             (row["NEIGHBORHOOD"], row["HOME TYPE"]): float(row["ESTIMATED PRICE"])
