@@ -33,7 +33,7 @@ st.write("File size:", model_path.stat().st_size, "bytes")
 
 with open(model_path, "rb") as f:
     st.write("File header:", repr(f.read(50)))
-trained_model = joblib.load(DATA_DIR / "housing_model.pkl")
+trained_model = joblib.load(DATA_DIR / "housing_model.pkl.gz")
 
 year = model["valuation_year"]
 
