@@ -48,12 +48,17 @@ with st.form("home"):
     year_built = construction.number_input("Year built", min_value=1, max_value=year, value=1925)
     submitted = st.form_submit_button("Estimate sale price", type="primary")
 
-prediction_data = pd.DataFrame({
-    "NEIGHBORHOOD": [neighborhood],
-    "HOME TYPE": [home_type],
-    "GROSS SQUARE FEET": [square_feet],
-    "AGE AT SALE": [year - year_built]
-})
+if submitted:
+    prediction_data = pd.DataFrame({
+        "NEIGHBORHOOD": [neighborhood],
+        "HOME TYPE": [home_type],
+        "GROSS SQUARE FEET": [square_feet],
+        "AGE AT SALE": [year - year_built]
+    })
+
+    estimated_price = float(
+        trained_model.predict(prediction_data).iloc[0]
+    )
 
     estimated_price = float(
         trained_model.predict(prediction_data).iloc[0]
