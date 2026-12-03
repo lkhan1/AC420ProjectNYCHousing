@@ -2,7 +2,7 @@ import csv
 import json
 from pathlib import Path
 import joblib
-
+import pandas as pd
 import streamlit as st
 
 DATA_DIR = Path(__file__).resolve().parent
