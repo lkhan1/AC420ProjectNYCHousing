@@ -1,6 +1,7 @@
 import csv
 import json
 from pathlib import Path
+import pickle
 
 import streamlit as st
 
@@ -25,6 +26,10 @@ def load_data():
 
 st.set_page_config(page_title="Brooklyn Home Price Estimator", layout="centered")
 model, neighborhood_medians, borough_medians = load_data()
+
+with open(DATA_DIR / "housing_model.pkl", "rb") as f:
+    trained_model = pickle.load(f)
+
 year = model["valuation_year"]
 
 st.title("Brooklyn Home Price Estimator")
@@ -32,7 +37,6 @@ st.write(f"Estimate a **{year} sale price** for a one-, two-, or three-family ho
 
 with st.form("home"):
     location, kind = st.columns(2)
-    st.write("Available model keys:", list(model.keys()))
     neighborhoods = list(model["neighborhoods"])
     home_types = list(model["home_types"])
     neighborhood = location.selectbox(
@@ -46,13 +50,15 @@ with st.form("home"):
     submitted = st.form_submit_button("Estimate sale price", type="primary")
 
 if submitted:
-    # Reproduce the fitted OLS prediction from the intercept and learned effects.
-    estimated_price = (
-        model["intercept"]
-        + model["square_foot_effect"] * square_feet
-        + model["age_effect"] * (year - year_built)
-        + model["neighborhood_effects"][neighborhood]
-        + model["home_type_effects"][home_type]
+    prediction_data = pd.DataFrame({
+        "neighborhood": [neighborhood],
+        "home_type": [home_type],
+        "square_feet": [square_feet],
+        "age": [year - year_built]
+    })
+
+    estimated_price = float(
+        trained_model.predict(prediction_data).iloc[0]
     )
     comparable = neighborhood_medians.get((neighborhood, home_type))
     comparable_area = neighborhood.title() if comparable is not None else "Brooklyn overall"
