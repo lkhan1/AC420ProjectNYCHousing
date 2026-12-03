@@ -4,7 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
-DATA_DIR = Path(__file__).parent / "app_data"
+DATA_DIR = Path(__file__).resolve().parent
 
 
 @st.cache_data
