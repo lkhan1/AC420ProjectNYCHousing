@@ -227,3 +227,4 @@ with st.expander("Model and data"):
         "[Source: NYC Department of Finance annualized sales data]"
         "(https://www.nyc.gov/site/finance/property/"
         "property-annualized-sales-update.page)"
+    )
