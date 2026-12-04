@@ -1,233 +1,229 @@
-import pandas as pd
-import numpy as np
-import statsmodels.formula.api as smf
-import joblib
+import csv
 import json
+from pathlib import Path
+import joblib
+import pandas as pd
+import streamlit as st
 
-from sklearn.ensemble import RandomForestRegressor
-from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import OneHotEncoder
-from sklearn.pipeline import Pipeline
-from sklearn.metrics import (
-    mean_absolute_error,
-    mean_squared_error,
-    r2_score
+DATA_DIR = Path(__file__).resolve().parent
+
+st.set_page_config(
+    page_title="Brooklyn Home Price Estimator",
+    layout="centered"
 )
 
-# Load data
-df = pd.read_csv("nyc_sales.csv", low_memory=False)
-
-df.columns = df.columns.str.strip().str.upper()
-
-# Convert numeric columns
-numeric_columns = [
-    "SALE PRICE",
-    "GROSS SQUARE FEET",
-    "LAND SQUARE FEET",
-    "YEAR BUILT",
-    "ZIP CODE",
-    "BOROUGH"
-]
-
-for col in numeric_columns:
-    df[col] = pd.to_numeric(
-        df[col].astype(str).str.replace(",", ""),
-        errors="coerce"
+@st.cache_data
+def load_data():
+    model = json.loads(
+        (DATA_DIR / "settings.json").read_text()
     )
 
-# Extract sale year
-df["SALE DATE"] = pd.to_datetime(
-    df["SALE DATE"], errors="coerce"
+    with (DATA_DIR / "neighborhood_medians.csv").open(
+        newline=""
+    ) as file:
+        neighborhood_medians = {
+            (row["NEIGHBORHOOD"], row["HOME TYPE"]):
+            float(row["ESTIMATED PRICE"])
+            for row in csv.DictReader(file)
+        }
+
+    with (DATA_DIR / "brooklyn_medians.csv").open(
+        newline=""
+    ) as file:
+        borough_medians = {
+            row["HOME TYPE"]:
+            float(row["ESTIMATED PRICE"])
+            for row in csv.DictReader(file)
+        }
+
+    return model, neighborhood_medians, borough_medians
+
+
+@st.cache_resource
+def load_model():
+    return joblib.load(
+        DATA_DIR / "housing_model.pkl.gz"
+    )
+
+
+model, neighborhood_medians, borough_medians = load_data()
+
+trained_model = load_model()
+
+year = model["valuation_year"]
+
+st.title("Brooklyn Home Price Estimator")
+
+st.write(
+    f"Estimate a **{year} sale price** for a "
+    "one-, two-, or three-family home."
 )
 
-df["SALE YEAR"] = df["SALE DATE"].dt.year
+with st.form("home"):
 
-# Brooklyn only
-df = df[df["BOROUGH"] == 3].copy()
+    location, kind = st.columns(2)
 
-# Identify home types
-df["HOME TYPE"] = df[
-    "BUILDING CLASS CATEGORY"
-].str.strip().str[:2].map({
-    "01": "One-family",
-    "02": "Two-family",
-    "03": "Three-family"
-})
+    neighborhoods = list(model["neighborhoods"])
+    home_types = list(model["home_types"])
 
-# Calculate age
-df["AGE AT SALE"] = (
-    df["SALE YEAR"] - df["YEAR BUILT"]
+    neighborhood = location.selectbox(
+        "Neighborhood",
+        neighborhoods,
+        index=neighborhoods.index("BAY RIDGE"),
+        format_func=str.title
+    )
+
+    home_type = kind.selectbox(
+        "Home type",
+        home_types,
+        index=home_types.index("Two-family")
+    )
+
+    area, construction = st.columns(2)
+
+    square_feet = area.number_input(
+        "Gross square feet",
+        min_value=1,
+        value=2000,
+        step=100
+    )
+
+    year_built = construction.number_input(
+        "Year built",
+        min_value=1,
+        max_value=year,
+        value=1925
+    )
+
+    submitted = st.form_submit_button(
+        "Estimate sale price",
+        type="primary"
+    )
+
+if submitted:
+
+    prediction_data = pd.DataFrame({
+        "NEIGHBORHOOD": [neighborhood],
+        "HOME TYPE": [home_type],
+        "GROSS SQUARE FEET": [square_feet],
+        "AGE AT SALE": [year - year_built]
+    })
+
+    estimated_price = float(
+        trained_model.predict(prediction_data).iloc[0]
+    )
+
+    comparable = neighborhood_medians.get(
+        (neighborhood, home_type)
+    )
+
+    comparable_area = neighborhood.title()
+
+    if comparable is None:
+        comparable = borough_medians[home_type]
+        comparable_area = "Brooklyn overall"
+
+    difference = estimated_price - comparable
+
+    percentage_difference = (
+        difference / comparable * 100
+        if comparable != 0 else None
+    )
+
+    estimate_column, comparable_column = st.columns(2)
+
+    estimate_column.metric(
+        "Estimated sale price",
+        f"${estimated_price:,.0f}"
+    )
+
+    comparable_column.metric(
+        "Comparable-sales median",
+        f"${comparable:,.0f}"
+    )
+
+    st.caption(
+        f"Comparable sales are from 2022–2024 "
+        f"in {comparable_area}, for the same home type."
+    )
+
+    st.subheader("Price comparison")
+
+    st.metric(
+        "Difference from comparable median",
+        f"${difference:,.0f}",
+        delta=(
+            f"{percentage_difference:+.1f}%"
+            if percentage_difference is not None
+            else None
+        ),
+        delta_color="off"
+    )
+
+    comparison = pd.DataFrame({
+        "Price": [
+            estimated_price,
+            comparable
+        ]
+    }, index=[
+        "Estimated sale price",
+        "Comparable-sales median"
+    ])
+
+    st.bar_chart(comparison)
+
+    st.caption(
+        "The comparable-sales median reflects historical "
+        "sales of the same home type. The model estimate "
+        "also accounts for property size and age."
+    )
+
+    st.caption(
+        "This estimate is not a professional property appraisal."
+    )
+
+st.divider()
+
+st.subheader("How accurate was the model?")
+
+st.metric(
+    "Mean Absolute Error (MAE)",
+    f"${model['test_mae']:,.0f}"
 )
 
-# Clean data
-df = df.dropna(subset=[
-    "SALE PRICE",
-    "NEIGHBORHOOD",
-    "HOME TYPE",
-    "GROSS SQUARE FEET",
-    "LAND SQUARE FEET",
-    "AGE AT SALE",
-    "ZIP CODE"
-])
-
-df = df[
-    (df["SALE PRICE"] >= 100000) &
-    (df["GROSS SQUARE FEET"] > 0) &
-    (df["LAND SQUARE FEET"] > 0) &
-    (df["YEAR BUILT"] > 0) &
-    (df["AGE AT SALE"] >= 0) &
-    (df["ZIP CODE"] > 0)
-].copy()
-
-df["ZIP CODE"] = df["ZIP CODE"].astype(int).astype(str)
-
-# Training and testing datasets
-train = df[
-    df["SALE YEAR"].between(2020, 2024)
-].copy()
-
-test = df[
-    df["SALE YEAR"] == 2025
-].copy()
-
-# Remove extreme training price outliers
-lower = train["SALE PRICE"].quantile(0.01)
-upper = train["SALE PRICE"].quantile(0.99)
-
-train = train[
-    train["SALE PRICE"].between(lower, upper)
-].copy()
-
-# Keep categories supported by the training data
-for col in ["NEIGHBORHOOD", "HOME TYPE", "ZIP CODE"]:
-    test = test[test[col].isin(train[col])]
-
-# OLS regression
-ols_model = smf.ols(
-    'Q("SALE PRICE") ~ '
-    'C(Q("NEIGHBORHOOD")) + '
-    'C(Q("HOME TYPE")) + '
-    'Q("GROSS SQUARE FEET") + '
-    'Q("LAND SQUARE FEET") + '
-    'Q("AGE AT SALE") + '
-    'C(Q("ZIP CODE"))',
-    data=train
-).fit()
-
-ols_predictions = ols_model.predict(test)
-
-# Random Forest
-features = [
-    "NEIGHBORHOOD",
-    "HOME TYPE",
-    "GROSS SQUARE FEET",
-    "LAND SQUARE FEET",
-    "AGE AT SALE",
-    "ZIP CODE"
-]
-
-categorical = [
-    "NEIGHBORHOOD",
-    "HOME TYPE",
-    "ZIP CODE"
-]
-
-numerical = [
-    "GROSS SQUARE FEET",
-    "LAND SQUARE FEET",
-    "AGE AT SALE"
-]
-
-preprocessor = ColumnTransformer([
-    ("categorical",
-     OneHotEncoder(handle_unknown="ignore"),
-     categorical),
-
-    ("numerical", "passthrough", numerical)
-])
-
-rf_model = Pipeline([
-    ("preprocessor", preprocessor),
-    ("regressor", RandomForestRegressor(
-        n_estimators=100,
-        max_depth=15,
-        min_samples_leaf=5,
-        random_state=42,
-        n_jobs=-1
-    ))
-])
-
-rf_model.fit(
-    train[features],
-    train["SALE PRICE"]
+st.write(
+    f"Based on held-out {year} sales, the model's "
+    f"estimated home prices differed from actual "
+    f"sale prices by **${model['test_mae']:,.0f} "
+    f"on average**, counting misses in either direction."
 )
 
-rf_predictions = rf_model.predict(test[features])
+with st.expander("Model and data"):
 
-# Model evaluation
-def evaluate(actual, predicted):
-    return {
-        "mae": float(mean_absolute_error(actual, predicted)),
-        "rmse": float(np.sqrt(
-            mean_squared_error(actual, predicted)
-        )),
-        "r2": float(r2_score(actual, predicted))
-    }
+    st.write(
+        "The estimator uses an ordinary least squares "
+        "regression trained on 2022–2024 sales."
+    )
 
-ols_metrics = evaluate(
-    test["SALE PRICE"], ols_predictions
-)
+    st.write(
+        "The model uses four explanatory variables:"
+    )
 
-rf_metrics = evaluate(
-    test["SALE PRICE"], rf_predictions
-)
+    st.markdown(
+        """
+        - Neighborhood
+        - Home type
+        - Gross square footage
+        - Property age at sale
+        """
+    )
 
-print("OLS:", ols_metrics)
-print("Random Forest:", rf_metrics)
+    st.write(
+        "The comparable-sales median is shown alongside "
+        "the estimate to provide additional market context."
+    )
 
-# Save trained models
-joblib.dump(
-    ols_model,
-    "housing_model.pkl.gz",
-    compress=("gzip", 3)
-)
-
-joblib.dump(
-    rf_model,
-    "random_forest.pkl.gz",
-    compress=("gzip", 3)
-)
-
-# Save comparable-sales medians
-train.groupby(
-    ["NEIGHBORHOOD", "HOME TYPE"]
-)["SALE PRICE"].median().reset_index().rename(
-    columns={"SALE PRICE": "ESTIMATED PRICE"}
-).to_csv("neighborhood_medians.csv", index=False)
-
-train.groupby(
-    "HOME TYPE"
-)["SALE PRICE"].median().reset_index().rename(
-    columns={"SALE PRICE": "ESTIMATED PRICE"}
-).to_csv("brooklyn_medians.csv", index=False)
-
-# Save settings and evaluation results
-settings = {
-    "valuation_year": 2025,
-    "training_period": "2020–2024",
-    "test_count": len(test),
-    "neighborhoods": sorted(
-        train["NEIGHBORHOOD"].unique().tolist()
-    ),
-    "home_types": sorted(
-        train["HOME TYPE"].unique().tolist()
-    ),
-    "zip_codes": sorted(
-        train["ZIP CODE"].unique().tolist()
-    ),
-    "ols_metrics": ols_metrics,
-    "rf_metrics": rf_metrics
-}
-
-with open("settings.json", "w") as file:
-    json.dump(settings, file, indent=4)
+    st.markdown(
+        "[Source: NYC Department of Finance annualized sales data]"
+        "(https://www.nyc.gov/site/finance/property/"
+        "property-annualized-sales-update.page)"
